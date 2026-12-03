@@ -1,0 +1,25 @@
+{
+    "name": "surfacephp/notifications",
+    "description": "Local Android notifications for SurfacePHP",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "surfacephp/surface": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Surface\\Notifications\\": "src/"
+        }
+    },
+    "extra": {
+        "surfacephp": {
+            "plugin": "notifications",
+            "android": {
+                "class": "dev.surfacephp.plugins.notifications.NotificationsPlugin",
+                "sources": "android",
+                "permissions": ["android.permission.POST_NOTIFICATIONS"]
+            }
+        }
+    }
+}
