@@ -58,7 +58,70 @@ fn call(operation: &str, payload: &Value) -> ResultValue {
     .join()
     .map_err(|_| "Windows worker failed".to_owned())?
 }
-use windows::{core::HSTRING, UI::Notifications::*};
+use windows::{
+    core::{HSTRING, PCWSTR},
+    Data::Xml::Dom::XmlDocument,
+    Win32::{
+        System::{
+            Com::CoTaskMemFree,
+            Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ},
+        },
+        UI::Shell::{
+            GetCurrentProcessExplicitAppUserModelID, SetCurrentProcessExplicitAppUserModelID,
+        },
+    },
+    UI::Notifications::*,
+};
+
+fn desktop_notifier() -> windows::core::Result<ToastNotifier> {
+    let id = std::env::var("SURFACE_APP_ID").unwrap_or_default();
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err(windows::core::Error::new(
+            windows::core::HRESULT(0x80070057u32 as i32),
+            "A valid SurfacePHP application ID is required for desktop notifications",
+        ));
+    }
+    let name = std::env::var("SURFACE_APP_NAME").unwrap_or_else(|_| id.clone());
+    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{id}"));
+    let display_name = HSTRING::from("DisplayName");
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(display_name.as_ptr()),
+            REG_SZ.0,
+            Some(name.as_ptr().cast()),
+            (name.len() * 2) as u32,
+        )
+        .ok()
+        .map_err(|error| {
+            windows::core::Error::new(
+                error.code(),
+                "Cannot register desktop notification identity",
+            )
+        })?;
+        match GetCurrentProcessExplicitAppUserModelID() {
+            Ok(existing) => CoTaskMemFree(Some(existing.0.cast())),
+            Err(_) => {
+                SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&id)).map_err(|error| {
+                    windows::core::Error::new(
+                        error.code(),
+                        "Cannot set desktop notification identity",
+                    )
+                })?
+            }
+        }
+    }
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(id)).map_err(|error| {
+        windows::core::Error::new(error.code(), "Cannot create desktop notification notifier")
+    })
+}
 fn platform_call(operation: &str, payload: &Value) -> windows::core::Result<Value> {
     let invalid =
         || windows::core::Error::from_hresult(windows::core::HRESULT(0x80070057u32 as i32));
@@ -67,11 +130,49 @@ fn platform_call(operation: &str, payload: &Value) -> windows::core::Result<Valu
     }
     let title = payload["title"].as_str().ok_or_else(invalid)?;
     let body = payload["body"].as_str().ok_or_else(invalid)?;
-    let document = ToastNotificationManager::GetTemplateContent(ToastTemplateType::ToastText02)?;
-    let text_nodes = document.GetElementsByTagName(&HSTRING::from("text"))?;
-    text_nodes.Item(0)?.SetInnerText(&HSTRING::from(title))?;
-    text_nodes.Item(1)?.SetInnerText(&HSTRING::from(body))?;
-    let toast = ToastNotification::CreateToastNotification(&document)?;
-    ToastNotificationManager::CreateToastNotifier()?.Show(&toast)?;
+    let notifier = match ToastNotificationManager::CreateToastNotifier() {
+        Ok(notifier) => notifier,
+        Err(error) if error.code().0 == 0x80070490u32 as i32 => desktop_notifier()?,
+        Err(error) => return Err(error),
+    };
+    match notifier.Setting() {
+        Ok(setting) if setting != NotificationSetting::Enabled => return Ok(json!(false)),
+        Ok(_) => {}
+        // A newly registered desktop identity may not have a settings entry
+        // yet. Let Windows evaluate the first notification in Show().
+        Err(error) if error.code().0 == 0x80070490u32 as i32 => {}
+        Err(error) => {
+            return Err(windows::core::Error::new(
+                error.code(),
+                "Cannot query notification settings",
+            ))
+        }
+    }
+    let document = XmlDocument::new().map_err(|error| {
+        windows::core::Error::new(error.code(), "Cannot create notification XML document")
+    })?;
+    document.LoadXml(&HSTRING::from(
+        r#"<toast><visual><binding template="ToastGeneric"><text></text><text></text></binding></visual></toast>"#,
+    )).map_err(|error| windows::core::Error::new(error.code(), "Cannot load notification XML"))?;
+    let text_nodes = document
+        .GetElementsByTagName(&HSTRING::from("text"))
+        .map_err(|error| {
+            windows::core::Error::new(error.code(), "Cannot find notification text nodes")
+        })?;
+    text_nodes
+        .Item(0)
+        .and_then(|node| node.SetInnerText(&HSTRING::from(title)))
+        .map_err(|error| {
+            windows::core::Error::new(error.code(), "Cannot set notification title")
+        })?;
+    text_nodes
+        .Item(1)
+        .and_then(|node| node.SetInnerText(&HSTRING::from(body)))
+        .map_err(|error| windows::core::Error::new(error.code(), "Cannot set notification body"))?;
+    let toast = ToastNotification::CreateToastNotification(&document)
+        .map_err(|error| windows::core::Error::new(error.code(), "Cannot create desktop toast"))?;
+    notifier.Show(&toast).map_err(|error| {
+        windows::core::Error::new(error.code(), "Cannot show desktop notification")
+    })?;
     Ok(json!(true))
 }
