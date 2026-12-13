@@ -5,6 +5,10 @@
 <p align="center"><strong>Post an immediate local notification through the operating system.</strong></p>
 
 <p align="center">
+  <a href="https://packagist.org/packages/surfacephp/notifications"><img alt="Packagist downloads" src="https://img.shields.io/packagist/dt/surfacephp/notifications?style=flat-square&amp;logo=packagist"></a>
+</p>
+
+<p align="center">
   <a href="#installation">Installation</a> ·
   <a href="#usage">Usage</a> ·
   <a href="src/Notifications.php">PHP API</a> ·
