@@ -1,21 +1,39 @@
-# SurfacePHP Notifications
+<p align="center">
+  <a href="https://github.com/SurfacePHP/surface"><img src="docs/banner.svg" alt="SurfacePHP Notifications" width="100%"></a>
+</p>
 
-Optional MIT-licensed Android plugin for immediate, local notifications.
+<p align="center"><strong>Post an immediate local notification through the operating system.</strong></p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="src/Notifications.php">PHP API</a> ·
+  <a href="https://github.com/SurfacePHP/surface/blob/main/docs/plugins.md">Plugin guide</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
+
+## Installation
 
 ```sh
 composer require surfacephp/notifications
 ```
 
-From a foreground app action:
+Rebuild your app. [Platform support](https://github.com/SurfacePHP/surface/blob/main/docs/plugin-platforms.md)
+
+## Usage
+
+On Android, a denied permission resolves to `false`:
 
 ```php
 use Surface\Notifications\Notifications;
 
-Notifications::show('Reminder', 'Your task is ready.')->then(
-    fn ($posted) => print 'Notification posted',
-    fn ($error) => print $error->getMessage(),
+Notifications::show('Export complete', 'Your PDF is ready.')->then(
+    fn (bool $posted) => print $posted ? 'Submitted' : 'Not posted',
 );
 ```
+
+<details>
+<summary>API notes and limitations</summary>
 
 Call the operation from an explicit foreground user action. On Android 13+
 the plugin requests `POST_NOTIFICATIONS` through the system dialog if necessary. Notifications use
@@ -25,4 +43,5 @@ resolve to `false`. Disabled notifications and operational errors reject the req
 A successful result is `true`, meaning the notification was submitted to
 Android. Delivery visibility depends on system notification settings.
 There is no remote push, scheduled delivery, or background service.
-This plugin requires a packaged Android app with the plugin installed.
+
+</details>
