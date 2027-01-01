@@ -19,6 +19,8 @@
 
 ## Installation
 
+With the offline SDK, run `surface plugin add notifications` in the project. With Composer:
+
 ```sh
 composer require surfacephp/notifications
 ```
@@ -50,6 +52,19 @@ Android. Delivery visibility depends on system notification settings.
 There is no remote push, scheduled delivery, or background service.
 
 </details>
+
+## Platforms and migration
+
+Rebuild Android clients for the 1.0.0 permission deadline of 120 seconds.
+Handle a timeout via the error callback before issuing another request.
+On Linux install `notify-send` and run a desktop notification service in
+the user session. Windows uses toast notifications. macOS and iOS require
+notification authorization. Use a non-blank title. The 120-second deadline
+covers both authorization and submission. A late grant cannot submit an
+expired request. If submission already started, check delivery before retrying.
+OS focus modes may suppress the banner.
+The SDK's `tests/android-actions.php` checks denial, retry and the exact
+title and message in the notification shade.
 
 ## Sponsors
 

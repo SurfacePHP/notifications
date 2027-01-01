@@ -8,13 +8,18 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import dev.surfacephp.app.SurfacePlugin;
 import java.util.function.Consumer;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class NotificationsPlugin implements SurfacePlugin {
-    private static final int PERMISSION_REQUEST = 4201;
+    private static int serial;
+    private int permissionCode;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable timeout = () -> finish(error("Notification permission timed out"));
     private static final String CHANNEL = "surface_local";
     private Consumer<JSONObject> pending;
     private Activity owner;
@@ -62,7 +67,9 @@ public final class NotificationsPlugin implements SurfacePlugin {
     private void authorize(Activity activity) {
         try {
             if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISSION_REQUEST);
+                permissionCode = 0x7400 | (++serial & 0xff);
+                ui.postDelayed(timeout, 120_000);
+                activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, permissionCode);
             } else {
                 post(activity);
             }
@@ -73,9 +80,10 @@ public final class NotificationsPlugin implements SurfacePlugin {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (requestCode != PERMISSION_REQUEST || pending == null) return;
+        if (requestCode != permissionCode || pending == null) return;
         Activity activity = owner;
-        if (grantResults.length == 0 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+        if (grantResults.length != 1 || permissions.length != 1 || !Manifest.permission.POST_NOTIFICATIONS.equals(permissions[0])
+                || grantResults[0] != PackageManager.PERMISSION_GRANTED || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             finish(declined());
             return;
@@ -109,14 +117,17 @@ public final class NotificationsPlugin implements SurfacePlugin {
 
     private void finish(JSONObject result) {
         if (pending == null) return;
+        ui.removeCallbacks(timeout);
         Consumer<JSONObject> complete = pending;
         pending = null;
-        owner.unregisterActivityLifecycleCallbacks(lifecycle);
+        try { owner.unregisterActivityLifecycleCallbacks(lifecycle); } catch (RuntimeException ignored) {}
         owner = null;
         title = null;
         body = null;
         complete.accept(result);
     }
+
+    @Override public void onHostDestroyed() { finish(declined()); }
 
     private static JSONObject error(String message) {
         try {
